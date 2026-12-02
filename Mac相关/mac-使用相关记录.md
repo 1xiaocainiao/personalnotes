@@ -99,6 +99,7 @@ Bagel https://github.com/yagiz/Bagel/
 高亮
 ```
 https://github.com/zsh-users/zsh-syntax-highlighting
+https://github.com/zsh-users/zsh-autosuggestions 建议
 ```
 命令纠错
 ```
