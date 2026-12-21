@@ -1,13 +1,16 @@
 /**
- * 完整分组脚本（MetaCubeX 远程 MRS + 白名单直连 + 默认代理）
+ * 完整分组脚本（本机 Geo 数据 + 白名单直连 + 默认代理）
  *
  * 规则说明：
- *   - 保留原有节点清洗和地区分组。
- *   - 公共分类结合 Mihomo 内置 Geo 数据与 MetaCubeX 远程 MRS 使用，远程集合每天更新一次。
+ *   - 保留节点清洗、地区分组、AI 与流媒体分组。
+ *   - 不注入公司内网节点、专用规则或 hosts。
+ *   - 公共分类全部使用本机 geosite.dat 与 geoip.dat，数据库更新沿用客户端现有设置。
+ *   - GeoSite 需包含所用分类和 @cn 属性；GeoIP 需包含 private 与 cn 分类。
+ *   - 普通私有域名和私有 IP 直接连接，便于访问本机及局域网设备。
  *   - 国内及已知适合大陆直连的域名优先。
  *   - AI、流媒体和 GFW 保留专项代理优先级，其余流量再判断国内 IP。
  *   - 国内 IP 规则允许解析未匹配域名，补充识别国内 CDN，其余流量默认代理。
- *   - 无外部节点时，AI、流媒体和最终兜底降级直连。
+ *   - 无代理节点时，AI、流媒体和最终兜底降级直连。
  *   - 白名单不做逐站连通性探测，未收录且使用海外 IP 的可直连网站仍可能走代理。
  */
 
@@ -31,29 +34,7 @@ function main(config) {
       url: "https://www.gstatic.com/generate_204",
       interval: 300,
       tolerance: 100
-    },
-
-    // MetaCubeX 远程规则：file 是仓库 geo 目录下的相对路径，不含扩展名。
-    // 域名与 IP 集合分别声明 behavior，避免 MRS 加载类型不匹配。
-    remoteRuleSets: [
-      { name: "Private-Domain", file: "geosite/private", behavior: "domain" },
-      { name: "Private-IP", file: "geoip/private", behavior: "ipcidr" },
-
-      // 国内域名，以及维护者收录的适合大陆直连的服务域名。
-      { name: "China-Site", file: "geosite/geolocation-cn", behavior: "domain" },
-      { name: "Apple-CN", file: "geosite/apple-cn", behavior: "domain" },
-      { name: "Apple-Tagged-CN", file: "geosite/apple@cn", behavior: "domain" },
-      { name: "Microsoft-CN", file: "geosite/microsoft@cn", behavior: "domain" },
-      { name: "Games-CN", file: "geosite/category-games@cn", behavior: "domain" },
-      { name: "Nvidia-CN", file: "geosite/nvidia@cn", behavior: "domain" },
-
-      // 已知需代理域名先于国内 IP 判断，减少异常 DNS 结果导致错误直连的机会。
-      { name: "GFW", file: "geosite/gfw", behavior: "domain" },
-
-      // AI 与流媒体规则同样使用统一的远程集合注册方式。
-      { name: "AI-Overseas", file: "geosite/category-ai-!cn", behavior: "domain" },
-      { name: "Streaming", file: "geosite/category-entertainment", behavior: "domain" }
-    ]
+    }
   };
 
   // =======================================================
@@ -62,15 +43,19 @@ function main(config) {
   if (!config.proxies) config.proxies = [];
   if (!config.rules) config.rules = [];
 
+  // GEOIP 统一读取本机 geoip.dat，确保 private 与 CN 分类按数据库内容匹配。
+  // 该设置控制 GEOIP 数据格式，GEOSITE 仍读取 geosite.dat。
+  config["geodata-mode"] = true;
+
   // --- 1. 节点清洗 ---
   config.proxies = config.proxies.filter(p =>
     !Cfg.blockKeywords.some(k => p.name.includes(k))
   );
 
-  // --- 2. 汇总节点名称 ---
+  // --- 2. 汇总可用节点 ---
+  // 节点名称去重，供主分组、地区分组和无节点降级判断共用。
   const allProxyNames = [...new Set(
-    config.proxies
-      .map(p => p.name)
+    config.proxies.map(p => p.name)
   )];
 
   const hasExternalProxies = allProxyNames.length > 0;
@@ -177,67 +162,45 @@ function main(config) {
     ...regionGroups
   ];
 
-  // --- 5.5 注册 rule-providers（保留已有，注册 AI、Streaming 与公共分类集合）---
-  // 远程规则统一通过现有节点下载；无外部节点时使用 DIRECT。
-  // 显式指定下载策略，避免规则尚未加载时下载自身依赖域名匹配。
-  config["rule-providers"] = {
-    ...(config["rule-providers"] || {}),
-  };
-
-  // path 仅是本地缓存文件名，不代表规则来源；统一使用集合名称，不添加来源前缀。
-  // 根据配置注册远程 MRS，缓存文件名使用集合名称，避免域名/IP 同名覆盖。
-  Cfg.remoteRuleSets.forEach(ruleSet => {
-    config["rule-providers"][ruleSet.name] = {
-      type: "http",
-      behavior: ruleSet.behavior,
-      format: "mrs",
-      url: `https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/${ruleSet.file}.mrs`,
-      path: `./ruleset/${ruleSet.name}.mrs`,
-      interval: 86400,
-
-      // 更新规则时使用现有节点，减少 GitHub Raw 直连失败造成的加载问题。
-      proxy: hasExternalProxies ? "🚀 节点选择" : "DIRECT"
-    };
-  });
-
   // --- 6. 规则覆写 ---
 
-  // 私有域名、私有 IP 直连。
+  // 普通私有域名、私有 IP 直接连接，用于访问本机及局域网设备。
   // 私有 IP 保留 no-resolve，避免在规则链前端主动触发域名解析。
   const privateDirectRules = [
-    "RULE-SET,Private-Domain,DIRECT",
-    "RULE-SET,Private-IP,DIRECT,no-resolve"
+    "GEOSITE,private,DIRECT",
+    "GEOIP,private,DIRECT,no-resolve"
   ];
 
   // 国内及已知适合大陆直连的域名优先。
   // 放在 AI、流媒体之前，发生重叠时优先直连。
+  // cn 与 geolocation-cn 内容不同，分别保留；@cn 用于筛选分类内的国内属性。
   const domainDirectRules = [
     "GEOSITE,cn,DIRECT",
-    "RULE-SET,China-Site,DIRECT",
-    "RULE-SET,Apple-CN,DIRECT",
-    "RULE-SET,Apple-Tagged-CN,DIRECT",
-    "RULE-SET,Microsoft-CN,DIRECT",
-    "RULE-SET,Games-CN,DIRECT",
-    "RULE-SET,Nvidia-CN,DIRECT"
+    "GEOSITE,geolocation-cn,DIRECT",
+    "GEOSITE,apple-cn,DIRECT",
+    "GEOSITE,apple@cn,DIRECT",
+    "GEOSITE,microsoft@cn,DIRECT",
+    "GEOSITE,category-games@cn,DIRECT",
+    "GEOSITE,nvidia@cn,DIRECT"
   ];
 
   // 保留已有 AI 分组；无外部节点时，该分组原本就只有 DIRECT。
   const aiRules = [
-    "RULE-SET,AI-Overseas,💬 AI"
+    "GEOSITE,category-ai-!cn,💬 AI"
   ];
 
   // 保留已有流媒体分组，已命中前面直连名单的域名不会进入此分组。
   const streamRules = [
-    "RULE-SET,Streaming,📺 流媒体"
+    "GEOSITE,category-entertainment,📺 流媒体"
   ];
 
   // 已知需代理域名先按域名匹配，降低异常 DNS 结果对国内 IP 判断的影响。
   // 不再加载综合代理名单：其他未匹配域名会先判断国内 IP，再由 MATCH 代理兜底。
   const geoProxyRules = hasExternalProxies ? [
-    "RULE-SET,GFW,🚀 节点选择"
+    "GEOSITE,gfw,🚀 节点选择"
   ] : [];
 
-  // 内置 GEOIP 规则补充直连，不添加 no-resolve。
+  // 使用本机 geoip.dat 的 CN 分类补充直连，不添加 no-resolve。
   // 允许为未匹配域名解析目标 IP，使未收录域名和部分国内 CDN 也能直连。
   // 判断依赖客户端的 DNS 与 GeoIP 数据；前面已命中的专项代理规则保持其优先级。
   const geoDirectRules = [
