@@ -43,10 +43,6 @@ function main(config) {
   if (!config.proxies) config.proxies = [];
   if (!config.rules) config.rules = [];
 
-  // GEOIP 统一读取本机 geoip.dat，确保 private 与 CN 分类按数据库内容匹配。
-  // 该设置控制 GEOIP 数据格式，GEOSITE 仍读取 geosite.dat。
-  config["geodata-mode"] = true;
-
   // --- 1. 节点清洗 ---
   config.proxies = config.proxies.filter(p =>
     !Cfg.blockKeywords.some(k => p.name.includes(k))
