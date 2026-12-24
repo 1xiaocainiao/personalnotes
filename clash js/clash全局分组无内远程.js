@@ -32,10 +32,14 @@ function main(config) {
     !Cfg.blockKeywords.some(k => p.name.includes(k))
   );
 
-  const allProxyNames = [...new Set(config.proxies.map(p => p.name))];
+  // --- 2. 提取所有节点名称 ---
+  const allProxyNames = [...new Set(
+    config.proxies.map(p => p.name)
+  )];
+
   const hasExternalProxies = allProxyNames.length > 0;
 
-  // --- 2. 国家分组按拼音首字母排序 ---
+  // --- 2.5 国家分组按拼音首字母排序 ---
   Cfg.regions.sort((a, b) => a.py.localeCompare(b.py));
 
   // --- 3. 计算各地区匹配节点 ---
@@ -146,12 +150,12 @@ function main(config) {
 
   // --- 5.5 添加远程规则集 (rule-providers) ---
   config["rule-providers"] = config["rule-providers"] || {};
-  config["rule-providers"]["adblockmihomolite"] = {
+  config["rule-providers"]["adblock"] = {
     type: "http",
     behavior: "domain",
     format: "mrs",
-    url: "https://raw.githubusercontent.com/217heidai/adblockfilters/dist/adblockmihomolite.mrs",
-    path: "./ruleset/adblockmihomolite.mrs",
+    url: "https://cdn.jsdelivr.net/gh/CRThu/clash-rules-mrs@release/loyalsoldier/reject.mrs",
+    path: "./ruleset/adblock.mrs",
     interval: 86400
   };
 
@@ -165,7 +169,7 @@ function main(config) {
 
   // 广告拦截规则放在国内直连之前，避免国内广告域名被提前放行。
   const adBlockRules = [
-    "RULE-SET,adblockmihomolite,🛑 广告拦截"
+    "RULE-SET,adblock,🛑 广告拦截"
   ];
 
   // 国内及已知适合大陆直连的域名优先。
