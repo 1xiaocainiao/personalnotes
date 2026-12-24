@@ -154,8 +154,8 @@ function main(config) {
     type: "http",
     behavior: "domain",
     format: "mrs",
-    url: "https://cdn.jsdelivr.net/gh/CRThu/clash-rules-mrs@release/loyalsoldier/reject.mrs",
-    path: "./ruleset/adblock.mrs",
+    url: "https://raw.githubusercontent.com/217heidai/adblockfilters/dist/adblockmihomolite.mrs",
+    path: "./ruleset/adblockmihomolite.mrs",
     interval: 86400
   };
 
